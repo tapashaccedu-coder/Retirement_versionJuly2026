@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useStore, ACTIONS } from '../store'
 import { simulate, summarize } from '../engine/simulate'
+import { useWhatIf, applyOverrides } from '../store/whatif'
 
 // ─── LocalStorage key for saved scenarios ─────────────────────────────────────
 const LS_SCENARIOS = 'fwp_saved_scenarios'
@@ -367,6 +368,7 @@ function ScenarioCard({ scenario, isSelected, onSelect, onLoad, onDelete, select
 
 export default function Scenarios() {
   const { state, dispatch } = useStore()
+  const { overrides, hasAnyOverride } = useWhatIf()
   const [scenarios, setScenarios]             = useState(() => loadScenarios())
   const [saveModalOpen, setSaveModalOpen]      = useState(false)
   const [saveName, setSaveName]                = useState('')
@@ -375,10 +377,17 @@ export default function Scenarios() {
   const [importError, setImportError]          = useState('')
   const [importSuccess, setImportSuccess]      = useState(false)
   const [exportingPdf, setExportingPdf]        = useState(false)
+  const [useWhatIfInTable, setUseWhatIfInTable] = useState(false)   // OFF by default
   const fileInputRef = useRef(null)
 
   // Current ledger + stats
-  const ledger = useMemo(() => simulate(state), [state])
+  // When the toggle is ON, apply What-If overrides to the table ledger.
+  // When OFF (default), behaviour is identical to before — simulate(state) only.
+  // Dependencies listed explicitly so the memo recomputes whenever sliders change.
+  const ledger = useMemo(() => {
+    const effectiveState = useWhatIfInTable ? applyOverrides(state, overrides) : state
+    return simulate(effectiveState)
+  }, [state, overrides, useWhatIfInTable])
   const stats  = useMemo(() => summarize(ledger), [ledger])
 
   // ── Save scenario ─────────────────────────────────────────────────────────
@@ -743,7 +752,39 @@ export default function Scenarios() {
 
       {/* ── AGE-BY-AGE TABLE ── */}
       {ledger.length > 0 && (
-        <ProjectionTable ledger={ledger} accounts={state.accounts} />
+        <>
+          {/* What-If toggle — only shown when at least one slider is active */}
+          {hasAnyOverride && (
+            <div className="flex items-center gap-3 px-4 py-3 rounded-xl border border-slate-700/60 bg-slate-900/60">
+              <button
+                onClick={() => setUseWhatIfInTable(v => !v)}
+                className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${
+                  useWhatIfInTable ? 'bg-violet-500' : 'bg-slate-700'
+                }`}
+              >
+                <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                  useWhatIfInTable ? 'translate-x-4' : 'translate-x-0.5'
+                }`} />
+              </button>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-slate-300">
+                  Apply What-If slider values to this table
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {useWhatIfInTable
+                    ? 'Table is showing What-If assumptions — toggle off to return to your saved values'
+                    : 'Currently showing your saved profile values — toggle on to reflect the Dashboard sliders'}
+                </p>
+              </div>
+              {useWhatIfInTable && (
+                <span className="shrink-0 text-xs font-semibold text-violet-300 bg-violet-500/15 border border-violet-500/30 rounded-full px-2 py-0.5">
+                  What-If ON
+                </span>
+              )}
+            </div>
+          )}
+          <ProjectionTable ledger={ledger} accounts={state.accounts} />
+        </>
       )}
     </div>
   )
